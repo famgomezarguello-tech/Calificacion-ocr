@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Flutter / Dart
+app/.dart_tool/
+app/build/
+app/.flutter-plugins*
+app/android/.gradle/
+app/ios/Pods/
+
+# ML
+ml/data/
+ml/*.keras
+ml/*.tflite
+
+# Editores
+.idea/
+.vscode/

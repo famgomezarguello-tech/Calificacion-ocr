@@ -1,0 +1,7 @@
+services:
+  api:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    # PostgreSQL entra en la fase 3 (cursos, estudiantes, sincronización);
+    # por ahora el backend guarda en memoria.

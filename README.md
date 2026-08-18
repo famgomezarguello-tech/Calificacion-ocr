@@ -2,7 +2,42 @@
 
 Aplicación móvil (Android + iOS) para calificar evaluaciones automáticamente: el docente carga la **hoja de respuestas correctas** (clave) en un lado, toma una **foto o escaneo del examen del estudiante** en el otro, y la app compara ambas para marcar respuestas buenas/malas y generar la nota.
 
-> Documento de planeación. Ver [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) para el detalle técnico completo.
+> Arquitectura completa en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+
+## Estado del proyecto
+
+| Componente | Estado |
+|---|---|
+| Generador de plantillas PDF (burbujas y casillas de letra, con marcas de alineación) | ✅ funcionando — ver [examples/](examples/) |
+| Pipeline de visión: fiduciales → corrección de perspectiva → lectura | ✅ funcionando, probado con fotos sintéticas en ángulo |
+| Lectura OMR de burbujas (marca tenue → revisión, doble marca → anomalía) | ✅ funcionando |
+| Recorte y normalización de casillas de letra (formato EMNIST 28×28) | ✅ funcionando |
+| Motor de calificación (puntos, penalización, anuladas, revisión manual) | ✅ funcionando |
+| API FastAPI (`/exams`, `/template`, `/grade`, `/review`) | ✅ funcionando |
+| Suite de tests (17 pruebas, incluye extremo a extremo foto→nota) | ✅ pasando |
+| Entrenamiento del clasificador A–D (EMNIST + clase vacía) | 📝 script listo (`ml/train.py`), falta ejecutarlo en una máquina con GPU/CPU potente |
+| App Flutter | 🚧 esqueleto de pantallas (clave, captura, calificación, reportes) |
+
+### Probar ya mismo
+
+```bash
+# Tests (requiere Python 3.11+)
+cd backend && pip install -r requirements-dev.txt && python -m pytest tests/
+
+# Generar una plantilla imprimible
+python scripts/make_template.py 20 bubbles quiz.pdf "Mi quiz"
+
+# Levantar la API
+uvicorn app.main:app --reload        # o: docker compose up
+```
+
+### Entrenar el clasificador de letras
+
+```bash
+cd ml && pip install -r requirements.txt
+python train.py --epochs 12 --out letters_cnn.keras
+python export.py letters_cnn.keras ../app/assets/models/letters_cnn.tflite
+```
 
 ## Resumen del stack (100% open source)
 

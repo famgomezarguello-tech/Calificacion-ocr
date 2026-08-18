@@ -1,0 +1,29 @@
+name: calificacion_ocr
+description: Califica evaluaciones tipo Icfes (A-D) a partir de una foto.
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  camera: ^0.11.0          # captura con guía de encuadre
+  image_picker: ^1.1.0     # importar escaneo desde galería
+  http: ^1.2.0             # backend opcional (segunda opinión / sync)
+  sqflite: ^2.3.0          # historial local, funciona offline
+  path_provider: ^2.1.0
+  pdf: ^3.10.0             # generar la plantilla imprimible desde el teléfono
+  printing: ^5.12.0        # compartir/imprimir el PDF
+  tflite_flutter: ^0.11.0  # clasificador de letras A-D on-device
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/
