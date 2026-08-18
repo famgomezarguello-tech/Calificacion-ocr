@@ -24,12 +24,21 @@ Flutter es la mejor relación esfuerzo/resultado para una app cuyo núcleo es c�
 
 ### 2.2 Reconocimiento de letras manuscritas: clasificación por casilla, no OCR de texto libre
 
-**Decisión de producto:** las respuestas son **letras escritas a mano** y la prioridad es la **máxima precisión**. Eso descarta el OCR genérico de página completa como motor principal — leer texto libre manuscrito en una foto de celular ronda el 85–95% de acierto por carácter incluso con los mejores modelos, lo cual es inaceptable para calificar.
+**Decisión de producto:** las preguntas son de **opción múltiple tipo Icfes (A, B, C, D)** y el estudiante responde **escribiendo la letra a mano**; la prioridad es la **máxima precisión**. Eso descarta el OCR genérico de página completa como motor principal — leer texto libre manuscrito en una foto de celular ronda el 85–95% de acierto por carácter incluso con los mejores modelos, lo cual es inaceptable para calificar.
+
+Que el alfabeto sea solo **A–D** es la mejor noticia posible para la precisión: el clasificador decide entre 4 clases, no 26. La plantilla puede ofrecer dos formatos de respuesta, y el pipeline soporta ambos:
+
+| Formato de respuesta | Motor | Precisión esperada |
+|---|---|---|
+| El estudiante **escribe la letra** (A–D) en una casilla | CNN/EMNIST de 4 clases (TFLite, on-device) | >99% con revisión de dudosas |
+| El estudiante **rellena una burbuja** ○A ○B ○C ○D (Icfes clásico) | OMR con OpenCV (medir relleno, sin red neuronal) | ~100%, el modo más robusto |
+
+Recomendación: incluir ambos en el generador de plantillas y dejar que el docente elija por examen; el modo burbuja es el más infalible, el modo letra escrita es el que el usuario definió como principal.
 
 La forma correcta de llevar la precisión por encima del 99% es **convertir el problema de OCR en un problema de clasificación**:
 
 1. **Plantilla con casillas:** el examen se imprime desde una plantilla generada por la app, con una casilla por pregunta donde el estudiante escribe una sola letra, y marcas fiduciales en las esquinas. Como la geometría de la plantilla es conocida, cada casilla se recorta con exactitud tras la corrección de perspectiva — no hay que "encontrar" el texto.
-2. **Clasificador restringido:** cada recorte pasa por una **CNN entrenada con EMNIST** (dataset público de letras manuscritas, sucesor de MNIST) restringida al alfabeto válido del examen (p. ej. A–E). Clasificar entre 5 clases es un problema resuelto: >99% de acierto es alcanzable con un modelo de <5 MB.
+2. **Clasificador restringido:** cada recorte pasa por una **CNN entrenada con EMNIST** (dataset público de letras manuscritas, sucesor de MNIST) restringida al alfabeto del examen: **A, B, C y D** (más una clase "vacía/ilegible"). Clasificar entre 4 clases es un problema resuelto: >99% de acierto es alcanzable con un modelo de <5 MB.
 3. **On-device:** el modelo se entrena en **PyTorch o TensorFlow/Keras** y se exporta a **TFLite** (o **ONNX Runtime Mobile**) para ejecutarse en el teléfono en milisegundos, sin internet. En Flutter: paquete `tflite_flutter`.
 4. **Umbral de confianza (human-in-the-loop):** toda casilla con confianza bajo el umbral (p. ej. softmax <0.95), vacía, o con más de un trazo dominante, se marca para **confirmación manual con un toque**. La precisión efectiva del sistema pasa a ser ~100% porque el modelo solo decide cuando está seguro.
 5. **Segunda opinión en backend (opcional):** las casillas dudosas pueden enviarse a **TrOCR** (`microsoft/trocr-base-handwritten`, MIT) o **PaddleOCR** (Apache 2.0) en el backend; si ambos motores coinciden se acepta sin intervención del docente.

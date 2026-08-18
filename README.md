@@ -11,7 +11,7 @@ Aplicación móvil (Android + iOS) para calificar evaluaciones automáticamente:
 | App móvil (Android + iOS) | **Flutter** (Dart) | BSD-3 | Un solo código para ambas plataformas, cámara y UI nativas |
 | Cámara / captura | `camera` + `image_picker` (plugins Flutter) | BSD | Foto directa o importar escaneo/PDF |
 | Procesamiento de imagen | **OpenCV** | Apache 2.0 | Enderezar la hoja (corrección de perspectiva), limpiar ruido, segmentar las casillas de respuesta |
-| **Reconocimiento de letras manuscritas (núcleo)** | **CNN entrenada con EMNIST**, exportada a **TFLite/ONNX** para correr en el teléfono | Apache 2.0 / MIT | Clasificar una letra aislada (A–E) es mucho más preciso que OCR de texto libre: >99% alcanzable con casillas |
+| **Reconocimiento de letras manuscritas (núcleo)** | **CNN entrenada con EMNIST**, exportada a **TFLite/ONNX** para correr en el teléfono | Apache 2.0 / MIT | Preguntas tipo Icfes (A–D): clasificar una letra entre 4 opciones es mucho más preciso que OCR de texto libre — >99% alcanzable con casillas |
 | OCR manuscrito de texto libre (palabras/frases) | **TrOCR** (`microsoft/trocr-base-handwritten`) o **PaddleOCR** en el backend | MIT / Apache 2.0 | Estado del arte open source para manuscrito; pesados → backend |
 | OCR de texto impreso (clave escaneada) | **Tesseract 5** | Apache 2.0 | Suficiente para leer la clave si viene impresa |
 | Backend API | **Python + FastAPI** | MIT | Ecosistema de visión/ML en Python; API ligera |
@@ -77,7 +77,7 @@ Calificacion-ocr/
 ## Cómo se logra la máxima precisión con letras manuscritas
 
 1. **Plantilla imprimible con casillas:** la app genera un PDF con una casilla por pregunta (el estudiante escribe UNA letra por casilla) y marcas de alineación en las esquinas. Segmentar casillas conocidas elimina el 90% de los errores del OCR de texto libre.
-2. **Clasificador dedicado, no OCR genérico:** cada casilla recortada se clasifica con una CNN entrenada en EMNIST restringida al alfabeto válido (p. ej. solo A–E). Un problema de 5 clases es órdenes de magnitud más fácil que leer texto libre.
+2. **Clasificador dedicado, no OCR genérico:** cada casilla recortada se clasifica con una CNN entrenada en EMNIST restringida al alfabeto tipo Icfes (solo A, B, C, D). Un problema de 4 clases es órdenes de magnitud más fácil que leer texto libre.
 3. **Umbral de confianza + revisión humana:** si el modelo no está seguro (p. ej. <95%), la app muestra la casilla ampliada y el docente confirma con un toque. Así la nota final nunca depende de una adivinanza.
 4. **Doble motor opcional:** en modo online, el backend re-verifica con TrOCR las casillas dudosas; si ambos motores coinciden, se acepta automáticamente.
 
