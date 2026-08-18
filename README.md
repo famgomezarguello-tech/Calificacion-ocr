@@ -10,10 +10,10 @@ Aplicación móvil (Android + iOS) para calificar evaluaciones automáticamente:
 |---|---|---|---|
 | App móvil (Android + iOS) | **Flutter** (Dart) | BSD-3 | Un solo código para ambas plataformas, cámara y UI nativas |
 | Cámara / captura | `camera` + `image_picker` (plugins Flutter) | BSD | Foto directa o importar escaneo/PDF |
-| Procesamiento de imagen | **OpenCV** | Apache 2.0 | Enderezar la hoja (corrección de perspectiva), limpiar ruido, detectar casillas |
-| OCR (texto impreso) | **Tesseract 5** | Apache 2.0 | Motor OCR open source maduro, funciona incluso on-device |
-| OCR (manuscrito) / precisión alta | **PaddleOCR** o **TrOCR** (en el backend) | Apache 2.0 / MIT | Mucho mejor que Tesseract para letra a mano |
-| OMR (hojas de burbujas tipo Icfes) | **OpenCV** (detección de círculos rellenos) | Apache 2.0 | Para opción múltiple no se necesita OCR, solo detectar la burbuja marcada |
+| Procesamiento de imagen | **OpenCV** | Apache 2.0 | Enderezar la hoja (corrección de perspectiva), limpiar ruido, segmentar las casillas de respuesta |
+| **Reconocimiento de letras manuscritas (núcleo)** | **CNN entrenada con EMNIST**, exportada a **TFLite/ONNX** para correr en el teléfono | Apache 2.0 / MIT | Clasificar una letra aislada (A–E) es mucho más preciso que OCR de texto libre: >99% alcanzable con casillas |
+| OCR manuscrito de texto libre (palabras/frases) | **TrOCR** (`microsoft/trocr-base-handwritten`) o **PaddleOCR** en el backend | MIT / Apache 2.0 | Estado del arte open source para manuscrito; pesados → backend |
+| OCR de texto impreso (clave escaneada) | **Tesseract 5** | Apache 2.0 | Suficiente para leer la clave si viene impresa |
 | Backend API | **Python + FastAPI** | MIT | Ecosistema de visión/ML en Python; API ligera |
 | Base de datos | **PostgreSQL** + **SQLite** (offline en el teléfono) | PostgreSQL / dominio público | Historial de exámenes, cursos, estudiantes; SQLite permite calificar sin internet |
 | Despliegue | **Docker / Docker Compose** | Apache 2.0 | Backend auto-hospedable en cualquier servidor |
@@ -31,8 +31,10 @@ Aplicación móvil (Android + iOS) para calificar evaluaciones automáticamente:
             ▼                                ▼
       Normalización              1. Corrección de perspectiva (OpenCV)
       de la clave                2. Binarización y limpieza
-                                 3. OCR (Tesseract/PaddleOCR)
-                                    u OMR (burbujas, OpenCV)
+                                 3. Segmentación de casillas de respuesta
+                                 4. Clasificación de la letra manuscrita
+                                    (CNN/EMNIST on-device; TrOCR en backend)
+                                 5. Confianza < umbral → revisión manual
             │                                │
             └────────────┬───────────────────┘
                          ▼
@@ -72,9 +74,16 @@ Calificacion-ocr/
 └── docker-compose.yml
 ```
 
+## Cómo se logra la máxima precisión con letras manuscritas
+
+1. **Plantilla imprimible con casillas:** la app genera un PDF con una casilla por pregunta (el estudiante escribe UNA letra por casilla) y marcas de alineación en las esquinas. Segmentar casillas conocidas elimina el 90% de los errores del OCR de texto libre.
+2. **Clasificador dedicado, no OCR genérico:** cada casilla recortada se clasifica con una CNN entrenada en EMNIST restringida al alfabeto válido (p. ej. solo A–E). Un problema de 5 clases es órdenes de magnitud más fácil que leer texto libre.
+3. **Umbral de confianza + revisión humana:** si el modelo no está seguro (p. ej. <95%), la app muestra la casilla ampliada y el docente confirma con un toque. Así la nota final nunca depende de una adivinanza.
+4. **Doble motor opcional:** en modo online, el backend re-verifica con TrOCR las casillas dudosas; si ambos motores coinciden, se acepta automáticamente.
+
 ## Fases sugeridas
 
-1. **MVP – opción múltiple (OMR):** clave manual en la app, foto del examen, detección de burbujas con OpenCV, calificación local. Es lo más confiable y no requiere backend.
-2. **OCR de texto:** respuestas cortas impresas (letras A/B/C/D escritas, números) con Tesseract on-device.
-3. **Backend con PaddleOCR:** letra manuscrita y mayor precisión; sincronización de cursos y reportes.
-4. **Extras:** exportar notas a CSV/Excel, estadísticas por pregunta, plantillas de examen imprimibles con marcas de alineación (mejoran muchísimo la precisión).
+1. **MVP:** clave manual, plantilla PDF con casillas, segmentación con OpenCV y clasificación de letras con CNN/EMNIST on-device (TFLite); revisión manual de casillas dudosas. Sin internet.
+2. **Reportes:** exportar notas a CSV/Excel, estadísticas por pregunta, historial por curso.
+3. **Backend FastAPI + TrOCR/PaddleOCR:** segunda opinión para casillas de baja confianza y soporte de respuestas de texto libre (palabras, números largos).
+4. **Ajuste fino:** reentrenar la CNN con las casillas ya corregidas por los docentes (cada corrección manual se convierte en dato de entrenamiento).

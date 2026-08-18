@@ -22,16 +22,25 @@ Restricciones: todo el stack debe ser **open source** y la app debe correr en **
 
 Flutter es la mejor relación esfuerzo/resultado para una app cuyo núcleo es cámara + procesamiento de imagen.
 
-### 2.2 Reconocimiento: OMR primero, OCR después
+### 2.2 Reconocimiento de letras manuscritas: clasificación por casilla, no OCR de texto libre
 
-Es clave distinguir dos problemas distintos:
+**Decisión de producto:** las respuestas son **letras escritas a mano** y la prioridad es la **máxima precisión**. Eso descarta el OCR genérico de página completa como motor principal — leer texto libre manuscrito en una foto de celular ronda el 85–95% de acierto por carácter incluso con los mejores modelos, lo cual es inaceptable para calificar.
 
-- **OMR (Optical Mark Recognition):** exámenes de opción múltiple con burbujas o casillas. Se resuelve solo con **OpenCV** (umbralización + detección de contornos/círculos + medir el relleno de cada burbuja). Es **mucho más preciso que el OCR** y funciona 100% en el teléfono, sin internet.
-- **OCR (Optical Character Recognition):** respuestas escritas (letras, números, palabras).
-  - **Tesseract 5** (Apache 2.0): bueno para texto impreso, corre on-device (paquetes `flutter_tesseract_ocr` / `tesseract_ocr`).
-  - **PaddleOCR** (Apache 2.0) o **TrOCR** (MIT, Hugging Face): muy superiores para **manuscrito**, pero pesados → se ejecutan en el backend.
+La forma correcta de llevar la precisión por encima del 99% es **convertir el problema de OCR en un problema de clasificación**:
 
-Recomendación: el MVP se construye sobre OMR (offline, confiable) y el OCR se agrega en fases posteriores.
+1. **Plantilla con casillas:** el examen se imprime desde una plantilla generada por la app, con una casilla por pregunta donde el estudiante escribe una sola letra, y marcas fiduciales en las esquinas. Como la geometría de la plantilla es conocida, cada casilla se recorta con exactitud tras la corrección de perspectiva — no hay que "encontrar" el texto.
+2. **Clasificador restringido:** cada recorte pasa por una **CNN entrenada con EMNIST** (dataset público de letras manuscritas, sucesor de MNIST) restringida al alfabeto válido del examen (p. ej. A–E). Clasificar entre 5 clases es un problema resuelto: >99% de acierto es alcanzable con un modelo de <5 MB.
+3. **On-device:** el modelo se entrena en **PyTorch o TensorFlow/Keras** y se exporta a **TFLite** (o **ONNX Runtime Mobile**) para ejecutarse en el teléfono en milisegundos, sin internet. En Flutter: paquete `tflite_flutter`.
+4. **Umbral de confianza (human-in-the-loop):** toda casilla con confianza bajo el umbral (p. ej. softmax <0.95), vacía, o con más de un trazo dominante, se marca para **confirmación manual con un toque**. La precisión efectiva del sistema pasa a ser ~100% porque el modelo solo decide cuando está seguro.
+5. **Segunda opinión en backend (opcional):** las casillas dudosas pueden enviarse a **TrOCR** (`microsoft/trocr-base-handwritten`, MIT) o **PaddleOCR** (Apache 2.0) en el backend; si ambos motores coinciden se acepta sin intervención del docente.
+6. **Mejora continua:** cada corrección manual del docente se guarda (recorte + etiqueta) y sirve para hacer *fine-tuning* periódico del modelo con la letra real de sus estudiantes — la precisión sube con el uso.
+
+Motores complementarios:
+
+- **Tesseract 5** (Apache 2.0): solo para leer la **clave** cuando viene impresa/escaneada; no para el manuscrito de los estudiantes.
+- **TrOCR / PaddleOCR** (backend): para una fase futura de respuestas de texto libre (palabras, operaciones), donde sí se necesita OCR secuencial.
+
+Si algún examen usa burbujas de opción múltiple, el mismo pipeline sirve en modo **OMR** (medir relleno de la burbuja con OpenCV), que es aún más simple.
 
 ### 2.3 Backend: Python + FastAPI (opcional en el MVP)
 
@@ -45,10 +54,12 @@ Recomendación: el MVP se construye sobre OMR (offline, confiable) y el OCR se a
 1. **Captura:** foto con guía en pantalla (marco donde debe caber la hoja) o importación de escaneo/PDF.
 2. **Detección de la hoja:** OpenCV — bordes (Canny) → contorno mayor de 4 vértices → **corrección de perspectiva** (homografía) para "aplanar" la foto.
 3. **Normalización:** escala de grises, umbral adaptativo, eliminación de ruido y sombras.
-4. **Alineación con plantilla:** si el examen usa una plantilla impresa con marcas fiduciales (cuadros negros en las esquinas, tipo Icfes/Saber), la alineación es exacta y la precisión sube drásticamente. La app debería poder **generar plantillas imprimibles en PDF**.
-5. **Extracción de respuestas:**
-   - OMR: para cada pregunta se mide el porcentaje de píxeles oscuros de cada burbuja; la más rellena gana; doble marca o vacía se reporta como anómala.
-   - OCR: se recorta la zona de respuesta de cada pregunta y se pasa al motor (Tesseract on-device o PaddleOCR en backend).
+4. **Alineación con plantilla:** el examen usa una plantilla impresa generada por la app con marcas fiduciales (cuadros negros en las esquinas, tipo Icfes/Saber), así la alineación es exacta y cada casilla se localiza por geometría, no por detección. La app **genera las plantillas imprimibles en PDF** (paquete `pdf` de Flutter, BSD).
+5. **Extracción de respuestas (letra manuscrita):**
+   - Recorte exacto de cada casilla según la geometría de la plantilla.
+   - Normalización del trazo: centrado, escala a 28×28 ó 64×64, grosor uniforme (igual que el preprocesado de EMNIST).
+   - Clasificación con la CNN (TFLite on-device) restringida al alfabeto del examen → letra + confianza.
+   - Casilla vacía, doble letra o confianza baja → cola de revisión manual (y opcionalmente segunda opinión con TrOCR en backend).
 6. **Comparación con la clave:** respuesta detectada vs. clave, con reglas configurables (puntaje por pregunta, penalización por error, preguntas anuladas).
 7. **Resultado:** superposición visual sobre la foto (✔ verde / ✘ rojo), nota, y detalle exportable.
 
@@ -68,15 +79,24 @@ Intento      (id, examen_id, estudiante_id, imagen, respuestas_detectadas,
 ```
 app/ (Flutter)
   lib/features/clave/         → crear/editar clave manual o por foto
+  lib/features/plantillas/    → generar PDF de examen con casillas y marcas fiduciales
   lib/features/captura/       → cámara con guía, recorte, corrección de perspectiva
-  lib/features/calificacion/  → vista dividida (clave | examen), resultado con overlay
+  lib/features/calificacion/  → vista dividida (clave | examen), overlay ✔/✘,
+                                cola de revisión de casillas dudosas
   lib/features/reportes/      → historial, estadísticas por pregunta, export CSV/PDF
-  lib/core/                   → modelos, SQLite (drift/sqflite), cliente HTTP, FFI a OpenCV
+  lib/core/                   → modelos, SQLite (drift/sqflite), cliente HTTP,
+                                FFI a OpenCV, inferencia TFLite
+  assets/models/              → letters_cnn.tflite (clasificador EMNIST)
 
-backend/ (FastAPI)
-  app/api/       → /grade, /keys, /exams, /reports
-  app/omr/       → pipeline OpenCV de burbujas
-  app/ocr/       → adaptadores Tesseract y PaddleOCR
+ml/ (entrenamiento del clasificador)
+  train.py                    → entrena la CNN con EMNIST (+ datos propios corregidos)
+  export.py                   → exporta a TFLite / ONNX
+  data/                       → recortes corregidos por docentes (fine-tuning)
+
+backend/ (FastAPI, opcional)
+  app/api/       → /grade, /keys, /exams, /reports, /second-opinion
+  app/ocr/       → TrOCR / PaddleOCR (segunda opinión y texto libre)
+  app/omr/       → pipeline OpenCV de burbujas (si se usan)
   app/grading/   → comparación y reglas de puntaje
   app/models/    → SQLAlchemy + Pydantic
 ```
@@ -85,15 +105,16 @@ backend/ (FastAPI)
 
 | Fase | Alcance | Depende de internet |
 |---|---|---|
-| 1 (MVP) | Clave manual, OMR con OpenCV on-device, nota y overlay visual | No |
-| 2 | Plantillas PDF imprimibles con marcas de alineación; export CSV | No |
-| 3 | OCR impreso con Tesseract on-device (respuestas cortas) | No |
-| 4 | Backend FastAPI + PaddleOCR para manuscrito; cursos y sincronización | Sí |
-| 5 | Estadísticas por pregunta, detección de doble marca, lectura de código del estudiante | — |
+| 1 (MVP) | Plantilla PDF con casillas, clave manual, pipeline OpenCV + CNN/EMNIST on-device (TFLite), overlay ✔/✘, revisión manual de dudosas | No |
+| 2 | Export CSV/Excel, estadísticas por pregunta, historial por curso | No |
+| 3 | Backend FastAPI: segunda opinión TrOCR/PaddleOCR para casillas dudosas; sincronización de cursos | Sí |
+| 4 | Fine-tuning del clasificador con las correcciones de los docentes | — |
+| 5 | Respuestas de texto libre (palabras/números) con TrOCR; lectura de código del estudiante | Sí |
 
 ## 7. Riesgos y mitigaciones
 
-- **Fotos torcidas / con sombra:** guía de encuadre en la cámara + umbral adaptativo + exigir plantilla con marcas en fases avanzadas.
-- **Manuscrito ilegible:** nunca calificar en automático con baja confianza; la app muestra la zona dudosa para confirmación manual (human-in-the-loop).
+- **Fotos torcidas / con sombra:** guía de encuadre en la cámara + umbral adaptativo + marcas fiduciales de la plantilla (obligatorias desde el MVP, son la base de la precisión).
+- **Manuscrito ilegible o ambiguo (p. ej. B/D, C/E):** nunca calificar en automático con baja confianza; la app muestra la casilla ampliada para confirmación manual (human-in-the-loop) y, en modo online, pide segunda opinión a TrOCR.
+- **Estudiante escribe fuera de la casilla o corrige encima:** instrucciones impresas en la plantilla + detección de trazos múltiples → cola de revisión.
 - **Privacidad de datos de estudiantes:** procesamiento on-device en el MVP; backend auto-hospedado (Docker) en vez de servicios de nube propietarios.
 - **Doble marca o respuesta vacía:** se marca como anomalía y se lista para revisión, no se adivina.
